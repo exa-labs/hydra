@@ -12,6 +12,8 @@ in
 
   install = forEachSystem (system: import ./install.nix { inherit system nixpkgs common; });
 
+  header-auth = forEachSystem (system: import ./header-auth.nix { inherit system nixpkgs common; });
+
   notifications = forEachSystem (
     system: import ./notifications.nix { inherit system nixpkgs common; }
   );
