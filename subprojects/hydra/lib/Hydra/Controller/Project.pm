@@ -30,7 +30,25 @@ sub project_GET {
 
     $c->stash->{template} = 'project.tt';
 
-    $c->stash->{jobsets} = [jobsetOverview($c, $c->stash->{project})];
+    # Hidden/disabled jobsets are excluded server-side (a project can
+    # accumulate tens of thousands of retired declarative jobsets, and
+    # rendering them just to hide them client-side is unusably slow).
+    my $showDisabled = $c->req->params->{'show-disabled'} ? 1 : 0;
+    my $showHidden = ($c->req->params->{'show-hidden'} && isProjectOwner($c, $c->stash->{project})) ? 1 : 0;
+    my $filter = {
+        $showHidden ? () : (hidden => 0),
+        $showDisabled ? () : (enabled => { '!=' => 0 }),
+    };
+    $c->stash->{showDisabled} = $showDisabled;
+    $c->stash->{showHidden} = $showHidden;
+    my $toggleUri = sub {
+        my %params = ('show-disabled' => $showDisabled, 'show-hidden' => $showHidden, @_);
+        return $c->uri_for($self->action_for('project'), $c->req->captures,
+            { map { $params{$_} ? ($_ => 1) : () } keys %params });
+    };
+    $c->stash->{toggleDisabledUri} = $toggleUri->('show-disabled' => !$showDisabled);
+    $c->stash->{toggleHiddenUri} = $toggleUri->('show-hidden' => !$showHidden);
+    $c->stash->{jobsets} = [jobsetOverview($c, $c->stash->{project}, $filter)];
 
     $self->status_ok($c, entity => $c->stash->{project});
 }

@@ -173,8 +173,9 @@ sub jobsetOverview_ {
 
 
 sub jobsetOverview {
-    my ($c, $project) = @_;
-    my $jobsets = $project->jobsets->search(isProjectOwner($c, $project) ? {} : { hidden => 0 });
+    my ($c, $project, $filter) = @_;
+    $filter //= isProjectOwner($c, $project) ? {} : { hidden => 0 };
+    my $jobsets = $project->jobsets->search($filter);
     return jobsetOverview_($c, $jobsets);
 }
 
