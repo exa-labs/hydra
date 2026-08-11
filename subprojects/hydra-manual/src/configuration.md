@@ -131,6 +131,40 @@ $ hydra-queue-runner --prometheus-address 127.0.0.1:9198
 $ hydra-queue-runner --prometheus-address [::]:9198
 ```
 
+Using a trusted authenticating proxy as identity source (optional)
+-------------------------------------------------------------------
+
+When Hydra runs behind an authenticating reverse proxy (e.g.
+oauth2-proxy, Envoy Gateway's OIDC filter, or any SSO gateway that
+injects identity headers), Hydra can trust those headers instead of
+requiring a separate in-app login (similar to Grafana's auth-proxy
+mode).  On each request, the user identified by the configured email
+header is automatically created and logged in.
+
+Example configuration:
+
+```conf
+enable_header_auth = 1
+# Headers to read the identity from (defaults shown; these match
+# oauth2-proxy and Envoy Gateway conventions)
+header_auth_email_header = X-Auth-Request-Email
+header_auth_name_header = X-Auth-Request-Name
+# Optional: restrict which email domains may log in
+allowed_domains = example.com
+```
+
+Users created this way have the `header-auth` login type; accounts
+previously created via the Google login are upgraded automatically.
+Accounts with other login types (e.g. password accounts) cannot be
+logged in via the headers.  Role assignment is unaffected: assign roles
+in the admin UI or with `hydra-create-user`.
+
+**Warning**: only enable this if Hydra is exclusively reachable through
+the proxy and the proxy always sets (and thus overwrites any
+client-supplied value of) the configured headers.  Hydra performs no
+verification of its own; anyone who can reach Hydra directly can
+impersonate any user by setting the headers themselves.
+
 Using LDAP as authentication backend (optional)
 -----------------------------------------------
 

@@ -6,6 +6,7 @@ use warnings;
 use base 'Hydra::Base::Controller::ListBuilds';
 use Hydra::Helper::Nix;
 use Hydra::Helper::CatalystUtils;
+use Hydra::Helper::HeaderAuth qw(authenticateHeaderAuth);
 use Hydra::View::TT;
 use Nix::Store;
 use Nix::Config;
@@ -63,6 +64,9 @@ sub begin :Private {
     $c->stash->{localStore} = isLocalStore;
 
     $c->stash->{isPrivateHydra} = $c->config->{private} // "0" ne "0";
+
+    authenticateHeaderAuth($c)
+        if $c->config->{enable_header_auth} && !$c->user_exists;
 
     if ($c->stash->{isPrivateHydra} && ! noLoginNeeded($c)) {
         requireUser($c);
