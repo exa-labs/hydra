@@ -100,6 +100,39 @@ pub struct PresignedUploadClient {
     metrics: std::sync::Arc<AtomicPresignedUploadMetrics>,
 }
 
+/// What a presigned PUT stores, which decides the object's HTTP metadata.
+///
+/// A NAR names its compression through its `.nar.<ext>` URL and the narinfo's
+/// `Compression:` field, and clients decode it themselves; a transfer
+/// `Content-Encoding` on top makes any client that honours it (nix does)
+/// decode the body twice and fail. Fixed-name objects (`.ls`, debug-info
+/// links) have nothing else naming their compression, so they carry it as
+/// `Content-Encoding`.
+#[derive(Debug, Clone, Copy)]
+enum PresignedObject {
+    Nar,
+    FixedName { content_type: &'static str },
+}
+
+/// The metadata headers of a presigned PUT for `object` compressed with
+/// `compression`.
+fn put_headers(
+    object: PresignedObject,
+    compression: Compression,
+) -> Vec<(&'static str, &'static str)> {
+    match object {
+        PresignedObject::Nar => vec![("Content-Type", compression.content_type())],
+        PresignedObject::FixedName { content_type } => {
+            let mut headers = vec![("Content-Type", content_type)];
+            let encoding = compression.content_encoding();
+            if !encoding.is_empty() {
+                headers.push(("Content-Encoding", encoding));
+            }
+            headers
+        }
+    }
+}
+
 impl PresignedUploadClient {
     #[must_use]
     pub fn new() -> Self {
@@ -182,7 +215,7 @@ impl PresignedUploadClient {
             Ok((res, Some(completion), false))
         } else {
             let (res, already_present) = self
-                .upload_any(upload, hashing_reader, start, None, true)
+                .upload_any(upload, hashing_reader, start, PresignedObject::Nar, true)
                 .await?;
             Ok((res, None, already_present))
         }
@@ -354,7 +387,9 @@ impl PresignedUploadClient {
                 upload,
                 hashing_reader,
                 start,
-                Some("application/json"),
+                PresignedObject::FixedName {
+                    content_type: "application/json",
+                },
                 false,
             )
             .await?;
@@ -381,7 +416,9 @@ impl PresignedUploadClient {
                 upload,
                 hashing_reader,
                 start,
-                Some("application/json"),
+                PresignedObject::FixedName {
+                    content_type: "application/json",
+                },
                 false,
             )
             .await?;
@@ -398,7 +435,7 @@ impl PresignedUploadClient {
         upload: &PresignedUpload,
         mut reader: HashingReader<Box<dyn tokio::io::AsyncRead + Send + Unpin>>,
         start: std::time::Instant,
-        content_type: Option<&str>,
+        object: PresignedObject,
         conditional: bool,
     ) -> Result<(PresignedUploadResult, bool), CacheError> {
         // Clippy has a false positive and suggests using blocks,
@@ -408,13 +445,8 @@ impl PresignedUploadClient {
             use tokio::io::AsyncReadExt as _;
 
             let mut request = self.client.put(&upload.url);
-            if let Some(content_type) = content_type {
-                request = request.header("Content-Type", content_type);
-            } else {
-                request = request.header("Content-Type", upload.compression.content_type());
-            }
-            if !upload.compression.content_encoding().is_empty() {
-                request = request.header("Content-Encoding", upload.compression.content_encoding());
+            for (name, value) in put_headers(object, upload.compression) {
+                request = request.header(name, value);
             }
             if conditional {
                 request = request.header("If-None-Match", "*");
@@ -542,5 +574,36 @@ impl crate::debug_info::DebugInfoClient for PresignedDebugInfoUpload {
             .await?;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_nar_names_its_compression_only_through_the_url_and_narinfo() {
+        assert_eq!(
+            put_headers(PresignedObject::Nar, Compression::Zstd),
+            vec![("Content-Type", "application/x-nix-nar")]
+        );
+    }
+
+    #[test]
+    fn a_fixed_name_object_carries_its_compression_as_content_encoding() {
+        let json = PresignedObject::FixedName {
+            content_type: "application/json",
+        };
+        assert_eq!(
+            put_headers(json, Compression::Zstd),
+            vec![
+                ("Content-Type", "application/json"),
+                ("Content-Encoding", "zstd")
+            ]
+        );
+        assert_eq!(
+            put_headers(json, Compression::None),
+            vec![("Content-Type", "application/json")]
+        );
     }
 }
